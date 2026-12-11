@@ -13,7 +13,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-FIELDS = ["directory", "company_name", "domains", "contact_email", "contact_phone"]
+BASE_FIELDS = ["directory", "company_name", "domains", "contact_email", "contact_phone"]
+FIELDS = BASE_FIELDS + ["message"]
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 HTACCESS = """ErrorDocument 503 /index.html
@@ -30,13 +31,13 @@ RewriteRule ^ - [R=503,L]
 def read_clients(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != FIELDS:
+        if reader.fieldnames not in (BASE_FIELDS, FIELDS):
             raise ValueError("CSV columns must be: " + ", ".join(FIELDS))
         clients, directories, domains_seen = [], set(), set()
         for line, raw in enumerate(reader, 2):
             if None in raw:
                 raise ValueError(f"row {line}: too many columns")
-            row = {key: (raw[key] or "").strip() for key in FIELDS}
+            row = {key: (raw.get(key) or "").strip() for key in FIELDS}
             directory = row["directory"]
             if not DIRECTORY.fullmatch(directory) or directory in directories:
                 raise ValueError(f"row {line}: invalid or duplicate directory: {directory!r}")
@@ -65,6 +66,10 @@ def read_clients(path):
 
 def render(client):
     name = html.escape(client["company_name"])
+    message = client["message"]
+    message_html = (html.escape(message).replace("\n", "<br>\n    ") if message else
+                    "ただいまメンテナンスのため一時サービスを停止しております。<br>\n"
+                    "    大変ご不便をおかけいたしますが、今しばらくお待ちください。")
     contacts = []
     if client["contact_email"]:
         email = client["contact_email"]
@@ -97,8 +102,7 @@ def render(client):
   <main>
     <p>{name}</p>
     <h1>ただいまメンテナンス中です。</h1>
-    <p>ただいまメンテナンスのため一時サービスを停止しております。<br>
-    大変ご不便をおかけいたしますが、今しばらくお待ちください。</p>
+    <p>{message_html}</p>
     <section aria-label="お問い合わせ">
       <h2>お問い合わせ</h2>
       <ul>

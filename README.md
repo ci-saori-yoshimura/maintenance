@@ -40,7 +40,7 @@ python3 generate_maintenance.py --csv cliants-sample.csv --output sample-output
 python3 generate_maintenance.py --csv clients.csv --output dist
 ```
 
-CSV の列は `directory,company_name,domains,contact_email,contact_phone` です。`domains` に複数のドメインを指定するときは `|` で区切ります。連絡先はメールか電話の少なくとも一方が必要です。`directory` は英小文字、数字、`_`、`-` を使用できます。
+CSV の列は `directory,company_name,domains,contact_email,contact_phone,message` です。`message` に文章を入力すると、その会社の `index.html` のメンテナンス案内文に反映されます。空欄なら従来の案内文を表示します。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。従来の5列の CSV もそのまま読み込めます。`domains` に複数のドメインを指定するときは `|` で区切ります。連絡先はメールか電話の少なくとも一方が必要です。`directory` は英小文字、数字、`_`、`-` を使用できます。
 
 ## サーバーに配置する
 
