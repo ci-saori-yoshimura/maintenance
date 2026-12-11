@@ -1,0 +1,11 @@
+directory,company_name,domains,contact_email,contact_phone
+sample-company,株式会社サンプル,sample.example.com|www.sample.example.com,support@sample.example.com,03-1234-5678
+google,株式会社グーグル,google.com,info@google-kari.com,
+youtube,株式会社youtube,youtube.co.jp,support@youtube.jp,
+aoba-design,架空青葉デザイン株式会社,aoba-design.example,contact@aoba-design.example,
+hoshikuzu-lab,架空ほしくず研究所,hoshikuzu-lab.example,hello@hoshikuzu-lab.example,
+midorikawa-foods,架空みどりかわ食品株式会社,midorikawa-foods.example,support@midorikawa-foods.example,
+sora-books,架空そら書房,sora-books.example,info@sora-books.example,
+tsubomi-tech,架空つぼみテック株式会社,tsubomi-tech.example,contact@tsubomi-tech.example,
+akari-studio,架空あかりスタジオ,akari-studio.example,hello@akari-studio.example,
+komorebi-travel,架空こもれび旅行株式会社,komorebi-travel.example,support@komorebi-travel.example,
