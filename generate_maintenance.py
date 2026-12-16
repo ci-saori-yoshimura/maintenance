@@ -9,29 +9,86 @@ import re
 import shutil
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 
 BASE_FIELDS = ["directory", "company_name", "domains", "contact_email", "contact_phone"]
-FIELDS = BASE_FIELDS + ["message"]
+MESSAGE_FIELDS = BASE_FIELDS + ["message"]
+HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
+FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
-HTACCESS = """ErrorDocument 503 /index.html
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MAX_LOGO_BYTES = 10 * 1024 * 1024
+HTACCESS_START = """ErrorDocument 503 /index.html
 RewriteEngine On
 # A missing robots.txt must return 404, never 503.
 RewriteRule ^robots\\.txt$ - [END]
-# The internal error-page request keeps the original 503 status.
+"""
+HTACCESS_END = """# The internal error-page request keeps the original 503 status.
 RewriteCond %{ENV:REDIRECT_STATUS} ^503$
 RewriteRule ^index\\.html$ - [END]
 RewriteRule ^ - [R=503,L]
 """
 
 
-def read_clients(path):
+def find_sources(folder, label):
+    if folder.is_symlink():
+        raise ValueError(f"{label} must be a directory: {folder}")
+    if not folder.exists():
+        return {}
+    if not folder.is_dir():
+        raise ValueError(f"{label} must be a directory: {folder}")
+    sources = {}
+    for company_folder in folder.iterdir():
+        if company_folder.name in {".DS_Store", ".gitkeep"}:
+            continue
+        directory = company_folder.name
+        if not DIRECTORY.fullmatch(directory):
+            raise ValueError(f"invalid {label} company directory: {directory}")
+        if company_folder.is_symlink() or not company_folder.is_dir():
+            raise ValueError(f"{label} company source must be a directory: {company_folder}")
+        files = [path for path in company_folder.iterdir() if path.name != ".DS_Store"]
+        if label == "logo":
+            if len(files) != 1 or files[0].stem != "logo" or files[0].suffix.lower() not in IMAGE_EXTENSIONS:
+                raise ValueError(f"{company_folder} must contain one logo image named logo.png/jpg/jpeg/gif/webp")
+            path = files[0]
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"invalid logo file: {path}")
+            validate_logo(path)
+        else:
+            if len(files) != 1 or files[0].name != "index.html":
+                raise ValueError(f"{company_folder} must contain only index.html")
+            path = files[0]
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"invalid custom HTML file: {path}")
+        sources[directory] = path
+    return sources
+
+
+def validate_logo(path):
+    if not 0 < path.stat().st_size <= MAX_LOGO_BYTES:
+        raise ValueError(f"logo must be between 1 byte and 10 MiB: {path}")
+    with path.open("rb") as stream:
+        header = stream.read(16)
+    suffix = path.suffix.lower()
+    valid = {
+        ".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": header.startswith(b"\xff\xd8\xff"),
+        ".jpeg": header.startswith(b"\xff\xd8\xff"),
+        ".gif": header.startswith((b"GIF87a", b"GIF89a")),
+        ".webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
+    }
+    if not valid[suffix]:
+        raise ValueError(f"logo contents do not match its extension: {path}")
+
+
+def read_clients(path, custom_directories=(), validate_display=True):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames not in (BASE_FIELDS, FIELDS):
+        if reader.fieldnames not in (BASE_FIELDS, MESSAGE_FIELDS, HEADING_FIELDS, FIELDS):
             raise ValueError("CSV columns must be: " + ", ".join(FIELDS))
         clients, directories, domains_seen = [], set(), set()
         for line, raw in enumerate(reader, 2):
@@ -41,15 +98,16 @@ def read_clients(path):
             directory = row["directory"]
             if not DIRECTORY.fullmatch(directory) or directory in directories:
                 raise ValueError(f"row {line}: invalid or duplicate directory: {directory!r}")
-            if not row["company_name"]:
+            custom = directory in custom_directories or not validate_display
+            if not custom and not row["company_name"]:
                 raise ValueError(f"row {line}: company_name is required")
-            email, phone = row["contact_email"], row["contact_phone"]
-            if not email and not phone:
-                raise ValueError(f"row {line}: email or phone is required")
-            if email and (not re.fullmatch(r"[^\s@<>\"']+@[^\s@<>\"']+\.[^\s@<>\"']+", email)):
+            email, phone, fax = row["contact_email"], row["contact_phone"], row["contact_fax"]
+            if not custom and email and (not re.fullmatch(r"[^\s@<>\"']+@[^\s@<>\"']+\.[^\s@<>\"']+", email)):
                 raise ValueError(f"row {line}: invalid contact_email")
-            if phone and not re.fullmatch(r"[0-9+() .-]+", phone):
+            if not custom and phone and not re.fullmatch(r"[0-9+() .-]+", phone):
                 raise ValueError(f"row {line}: invalid contact_phone")
+            if not custom and fax and not re.fullmatch(r"[0-9+() .-]+", fax):
+                raise ValueError(f"row {line}: invalid contact_fax")
             domains = [domain.strip().lower() for domain in row["domains"].split("|")]
             if any(not DOMAIN.fullmatch(domain) for domain in domains):
                 raise ValueError(f"row {line}: invalid domains; separate multiple domains with |")
@@ -64,8 +122,9 @@ def read_clients(path):
     return clients
 
 
-def render(client):
+def render(client, logo_filename=None):
     name = html.escape(client["company_name"])
+    heading = html.escape(client["heading"] or "ただいまメンテナンス中です。")
     message = client["message"]
     message_html = (html.escape(message).replace("\n", "<br>\n    ") if message else
                     "ただいまメンテナンスのため一時サービスを停止しております。<br>\n"
@@ -78,7 +137,23 @@ def render(client):
         phone = client["contact_phone"]
         tel = re.sub(r"[^0-9+]", "", phone)
         contacts.append(f'<li><a href="tel:{tel}">{html.escape(phone)}</a></li>')
+    if client["contact_fax"]:
+        contacts.append(f'<li>FAX：{html.escape(client["contact_fax"])}</li>')
     contact_html = "\n        ".join(contacts)
+    contact_section = f'''    <section aria-label="お問い合わせ先">
+      <h2>【お問い合わせ先】</h2>
+      <ul>
+        {contact_html}
+      </ul>
+    </section>
+''' if contacts else ""
+    schedule = html.escape(client["work_schedule"]).replace("\n", "<br>\n      ")
+    schedule_section = f'''    <section aria-label="作業日時">
+      <h2>【作業日時】</h2>
+      <p>{schedule}</p>
+    </section>
+''' if schedule else ""
+    logo_html = f'    <img class="logo" src="/assets/{logo_filename}" alt="{name}のロゴ">\n' if logo_filename else ""
     return f"""<!doctype html>
 <html lang="ja">
 <head>
@@ -93,6 +168,7 @@ def render(client):
     main {{ width: min(100%, 640px); padding: clamp(28px, 6vw, 56px);
       background: white; border: 1px solid #ddd; border-radius: 8px; }}
     h1 {{ font-size: clamp(24px, 5vw, 32px); line-height: 1.4; }}
+    .logo {{ display: block; max-width: 100%; max-height: 120px; width: auto; height: auto; object-fit: contain; }}
     p, li {{ line-height: 1.8; }}
     ul {{ padding-left: 1.5em; overflow-wrap: anywhere; }}
     a {{ color: #0645ad; }}
@@ -100,28 +176,31 @@ def render(client):
 </head>
 <body>
   <main>
-    <p>{name}</p>
-    <h1>ただいまメンテナンス中です。</h1>
+{logo_html}    <p>{name}</p>
+    <h1>{heading}</h1>
     <p>{message_html}</p>
-    <section aria-label="お問い合わせ">
-      <h2>お問い合わせ</h2>
-      <ul>
-        {contact_html}
-      </ul>
-    </section>
-  </main>
+{contact_section}{schedule_section}  </main>
 </body>
 </html>
 """
 
 
 def generate(csv_path, output):
-    clients = read_clients(csv_path)
+    assets = find_sources(csv_path.parent / "assets", "logo")
+    custom_pages = find_sources(csv_path.parent / "custom-html", "custom HTML")
+    clients = read_clients(csv_path, custom_pages)
+    directories = {client["directory"] for client in clients}
+    for label, sources in (("logo", assets), ("custom HTML", custom_pages)):
+        unknown = sources.keys() - directories
+        if unknown:
+            raise ValueError(f"{label} file has no matching CSV directory: {', '.join(sorted(unknown))}")
     if output.is_symlink():
         raise ValueError("output must not be a symlink")
     output = output.resolve()
     if output == output.parent:
         raise ValueError("invalid output path")
+    if output.name == "backups":
+        raise ValueError("output directory must not be named backups")
     if output.exists() and not (output / ".maintenance-generated").is_file():
         raise ValueError(f"refusing to replace unmanaged directory: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -134,11 +213,26 @@ def generate(csv_path, output):
             directory = stage / client["directory"]
             directory.mkdir()
             os.chmod(directory, 0o775)
-            (directory / "index.html").write_text(render(client), encoding="utf-8")
-            (directory / ".htaccess").write_text(HTACCESS, encoding="utf-8")
+            key = client["directory"]
+            logo_filename = None
+            if key in custom_pages:
+                shutil.copyfile(custom_pages[key], directory / "index.html")
+            else:
+                if key in assets:
+                    logo_filename = "logo" + assets[key].suffix.lower()
+                    (directory / "assets").mkdir()
+                    shutil.copyfile(assets[key], directory / "assets" / logo_filename)
+                (directory / "index.html").write_text(render(client, logo_filename), encoding="utf-8")
+            logo_rule = f"# Allow this page's logo to load normally.\nRewriteRule ^assets/{re.escape(logo_filename)}$ - [END]\n" if logo_filename else ""
+            (directory / ".htaccess").write_text(HTACCESS_START + logo_rule + HTACCESS_END, encoding="utf-8")
         (stage / ".maintenance-generated").write_text("generated\n", encoding="utf-8")
         if output.exists():
-            backup = Path(tempfile.mkdtemp(prefix=".maintenance-old-", dir=output.parent))
+            backup_root = output.parent / "backups" / output.name
+            if backup_root.parent.is_symlink() or backup_root.is_symlink():
+                raise ValueError(f"backup directory must not be a symlink: {backup_root}")
+            backup_root.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = Path(tempfile.mkdtemp(prefix=f"{stamp}-", dir=backup_root))
             backup.rmdir()
             output.rename(backup)
         try:
@@ -149,7 +243,7 @@ def generate(csv_path, output):
                 backup = None
             raise
         if backup:
-            shutil.rmtree(backup)
+            print(f"Backup: {backup}")
     finally:
         if stage.exists():
             shutil.rmtree(stage)

@@ -1,2 +1,5 @@
-directory,company_name,domains,contact_email,contact_phone,message
-sample-company,株式会社サンプル,sample.example.com|www.sample.example.com,support@sample.example.com,03-1234-5678,
+directory,company_name,domains,contact_email,contact_phone,message,heading,contact_fax,work_schedule
+sample-company,株式会社サンプル,sample.example.com|www.sample.example.com,support@sample.example.com,03-1234-5678,,,,
+sample-default,架空青空商会,aosora.example,,,,,,
+sample-copy,架空星見製作所,hoshimi.example,,,社内システムを点検しております。再開までお待ちください。,ただいま点検中です。,,
+sample-details,架空緑川食品,midorikaw.example,contact@midorikawa.example,03-2345-6789,,,03-2345-6790,10月21日（水）〜終了時期未定

@@ -4,13 +4,13 @@
 
 このフォルダにある Python スクリプトは、**人がコマンドを実行したときだけ**動きます。CSV の保存時にも、DNS の切り替え時にも、自動では動きません。
 
-**上司への途中報告は、手元でサンプル CSV から複数サイトの2ファイルを作り、表示内容を確認できた段階で行います。** テスト用サーバーの準備と実機確認は、その報告の後です。
+**上司への途中報告は、手元で CSV から生成物を作り、表示内容を確認できた段階で行います。** テスト用サーバーの準備と実機確認は、その報告の後です。
 
 通常時の流れは次のとおりです。
 
 1. 会社情報を CSV で更新する。
-2. 作成ツールを実行し、各サイト用の `index.html` と `.htaccess` を作る。
-3. 内容を確認し、各サイト専用のメンテナンスサーバーへ、そのサイトの2ファイルを配置する。
+2. 作成ツールを実行し、各サイト用の `index.html`、`.htaccess`、必要ならロゴを作る。
+3. 内容を確認し、各サイト専用のメンテナンスサーバーへ、そのサイトの生成済みファイルを配置する。
 4. 緊急時にはインフラチームが DNS を切り替える。その時点ではファイルを生成しない。
 
 将来、CSV の更新時に自動生成したければ CI などを追加できます。現状は手動実行です。
@@ -19,43 +19,72 @@
 
 この `maintenance` フォルダが**作成ツール**です。実行に必要なのは `generate_maintenance.py` と CSV、配置もこのツールから行うなら `deploy_maintenance.py` です。`index-kari.html` は参考資料です。今は作業担当者のPCで試し、運用開始時は社内の管理用リポジトリなど、担当者が共有できる場所に置きます。インフラチームのPCや各メンテナンスサーバーに、このフォルダを丸ごと置く必要はありません。
 
-メンテナンスサーバーには、担当サイトの生成済み `index.html` と `.htaccess` の2ファイルだけを置きます。1サイトにつき1台のサーバーという前提です。サーバーのOSやWebサーバーは未定です。
+メンテナンスサーバーには、担当サイトの生成済み `index.html` と `.htaccess`、ロゴがあれば `assets/logo.*` を置きます。1サイトにつき1台のサーバーという前提です。サーバーのOSやWebサーバーは未定です。
 
-## 手元で生成を試す
+## 作成手順
 
-`cliants-sample.csv` はサンプルデータです。実在するドメイン名が書かれていても、表示テスト用として扱い、そのドメインのサーバーへ配置しないでください。
+1. このフォルダの `clients.example.csv` を `clients.csv` にコピーし、会社ごとの行を記入する。まず見本の1社だけで試す場合は、コピーせず `clients.example.csv` を指定してよい。
+2. ロゴが必要なら `assets/<directory>/logo.png` などに、独自HTMLが必要なら `custom-html/<directory>/index.html` に元ファイルを置く。`<directory>` はCSVの `directory` 列と一致させる。
+3. このフォルダで生成コマンドを実行する。CSVの保存だけでは生成されない。
+4. 指定した出力先の `<directory>/index.html` を開いて、会社名・文言・ロゴ・連絡先・作業日時を確認する。出力先は再生成のたびに置き換わるので、手で編集しない。既存の出力先は置き換える前に `backups/<出力先名>/` へ日時付きで保存され、保存に失敗した場合は置き換えを中止する。
 
-ターミナルでこのフォルダへ移動して実行します。
+このフォルダ直下の見本CSVを使う確認コマンドです。
 
 ```sh
-cd '/Users/Shared/🟡/app/maintenance'
-python3 generate_maintenance.py --csv cliants-sample.csv --output sample-output
+python3 generate_maintenance.py --csv clients.example.csv --output sample-output
 ```
 
-`sample-output/` の下に CSV の10件分のディレクトリができ、各ディレクトリに2ファイルができれば生成成功です。`index.html` をブラウザで開き、会社名と連絡先を確認できます。ブラウザでファイルを直接開くだけでは HTTP 503 の確認はできません。
-
-本番用の会社情報が揃ったら `clients.example.csv` を `clients.csv` にコピーして記入し、次を実行します。
+本番用の `clients.csv` を記入した後は、次を実行します。
 
 ```sh
 python3 generate_maintenance.py --csv clients.csv --output dist
 ```
 
-CSV の列は `directory,company_name,domains,contact_email,contact_phone,message` です。`message` に文章を入力すると、その会社の `index.html` のメンテナンス案内文に反映されます。空欄なら従来の案内文を表示します。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。従来の5列の CSV もそのまま読み込めます。`domains` に複数のドメインを指定するときは `|` で区切ります。連絡先はメールか電話の少なくとも一方が必要です。`directory` は英小文字、数字、`_`、`-` を使用できます。
+再生成でバックアップを作った場合は `Backup: ...` と保存先を表示します。バックアップは自動削除しないため、空き容量を確認し、不要になったものは内容を確認してから整理してください。バックアップは生成先の外にあり、配置対象には含まれません。
+
+### 表示の優先順位
+
+1. `custom-html/<directory>/index.html` があれば、それをそのまま出力する。CSVの会社名・見出し・本文・連絡先・作業日時や、`assets` のロゴは表示に使わない。
+2. 独自HTMLがなければ標準ページを生成する。CSVの `heading` や `message` に入力があれば、その箇所だけ差し替える。
+3. `heading` と `message` が空欄なら標準文言のまま表示する。
+
+標準ページでは、ロゴがあれば上部に表示する。メール・電話・FAXのいずれかがあれば本文の下に【お問い合わせ先】を、`work_schedule` に入力があれば【作業日時】を追加する。ロゴだけでは、この2項目は追加しない。独自HTMLにはこれらの追加処理をしない。
+
+CSV の列は `directory,company_name,domains,contact_email,contact_phone,message,heading,contact_fax,work_schedule` です。`heading` はページの見出し、`message` は本文です。入力した欄だけ従来の文言を置き換え、空欄なら従来の文言を表示します。`contact_email`、`contact_phone`、`contact_fax` のいずれかに入力すると【お問い合わせ先】を、`work_schedule` に入力すると【作業日時】を本文の下に表示します。ロゴだけではこれらの欄は追加しません。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。従来の5列・6列・7列の CSV もそのまま読み込めます。`domains` に複数のドメインを指定するときは `|` で区切ります。`directory` は英小文字、数字、`_`、`-` を使用できます。
+
+### ロゴと独自HTML
+
+CSV と同じフォルダにある `assets` と `custom-html` の中に、CSV の `directory` と同じ名前の会社フォルダを作ります。CSV にファイルパスを書く必要はありません。
+
+```text
+assets/sample-company/logo.png         → dist/sample-company/assets/logo.png
+custom-html/other-company/index.html   → dist/other-company/index.html
+```
+
+ロゴのファイル名は `logo.png`、`logo.jpg`、`logo.jpeg`、`logo.gif`、`logo.webp` のいずれかです。1社につき画像は1枚で、上限は10 MiBです。同じ会社に複数の画像を置いた場合や、CSV にない会社名のフォルダ、拡張子と画像の基本的な形式が一致しない場合は、生成時にエラーにします。ロゴを置かない会社は従来どおりです。
+
+`custom-html/<directory>/index.html` があれば、そのファイルをそのままコピーします。その会社の CSV の会社名・連絡先・`message`・`heading`・`work_schedule` はページに差し込まず、未入力でも構いません。ドメインと `directory` は管理用に必要です。独自HTMLは画像やCSSを別ファイルに依存しない、単体で表示できる内容にしてください。独自HTMLの会社には `assets` のロゴをコピーしません。
+
+元画像と独自HTMLは生成時に読み込むため、CSVだけを別の場所へ移して実行する場合は `assets` と `custom-html` も同じ場所へ移します。`sample-output` や `dist` は生成結果であり、ここに画像などを追加しても次回の生成時に消えます。元ファイルを更新して再生成してください。配置ツールは、生成結果に想定外のファイルがある場合は同期を止めます。
+
+独自HTMLは内容をそのまま公開するため、受け取った人がリンク、フォーム、スクリプト、外部通信先と表示内容を公開前に確認してください。生成ツールは独自HTMLの構文や安全性を判定しません。HTMLをコピーできても、外部ファイルへの依存や表示崩れがないことは別途確認が必要です。
 
 ## サーバーに配置する
 
-各サイトのメンテナンスサーバーの接続先が決まった後に実行します。次は `sample-company` だけを配置する**確認表示**の例です。
+各サイトのメンテナンスサーバーの接続先が決まった後に実行します。次は `sample-company` だけを配置する**確認表示**の例です。`--csv` は生成時に使用した会社情報のCSVを指定します。
 
 ```sh
-python3 deploy_maintenance.py --source dist --directory sample-company --remote 'deploy@maintenance-server:/srv/maintenance-page'
+python3 deploy_maintenance.py --csv clients.example.csv --source sample-output --directory sample-company --remote 'deploy@maintenance-server:/srv/maintenance/sample.example.com'
 ```
 
-表示された変更が正しければ `--apply` を付けて実行します。`--apply` では配置先の余分なファイルも削除するため、**そのサイト専用の配置先**を指定してください。接続先、SSH 権限、配置先のパスはインフラチームから確認します。サイトごとに `--directory` と `--remote` を変えて実行します。
+指定した `--remote` の最後のフォルダ名が、その会社のCSVの `domains` のいずれかと一致しない場合は、転送前にエラーで止まります。複数ドメインを持つ会社は、必要なドメインのフォルダごとに配置します。この照合はフォルダ名の誤入力を防ぐもので、接続先サーバー自体の正しさまでは確認できません。接続先、SSH 権限、配置先の親フォルダはインフラチームから確認してください。
+
+表示された変更が正しければ `--apply` を付けて実行します。通常の `--apply` は既存ファイルを更新しますが、配置先にだけあるファイルは削除しません。古いロゴなど余分なファイルも消す場合は、確認表示で `--allow-delete` を付けて削除予定を確認し、実際の転送でも `--apply --allow-delete` を付けます。削除を使う場合は**そのサイト専用の配置先**を指定してください。サーバー上で上書きされる旧ファイルのバックアップは、このツールでは作りません。
 
 ## 「動いた」の確認
 
 1. 手元で複数社分を生成でき、内容が会社ごとに正しい。
-2. 各サイト専用のテストサーバーへ2ファイルを配置できる。
+2. 各サイト専用のテストサーバーへ生成済みファイルを配置できる。ロゴがある場合は画像が表示される。
 3. DNS はまだ変えずに、そのサイトのドメインでテストサーバーへアクセスし、トップページと深い URL の両方が **HTTP 503** と正しいメンテナンス画面を返す。`/index.html` も HTTP 503、`/robots.txt` は HTTP 404 になることを確認する。
 4. HTTPS の証明書エラーがないこと、インフラチームが DNS の切り替えと復旧を確認できること。
 
@@ -78,6 +107,6 @@ curl --resolve sample.example.com:443:203.0.113.10 -I https://sample.example.com
 
 ## Google 検索について
 
-メンテナンス画面を通常のページとして扱わせないため、`.htaccess` は `/index.html` を含む通常の URL に HTTP 503 を返す設計です。`noindex` は元サイトのページが検索結果から削除されるおそれがあるため付けていません。`robots.txt` は 503 にせず、未配置なら 404 にします。静的なHTMLとインラインCSSだけを使います。
+メンテナンス画面を通常のページとして扱わせないため、`.htaccess` は `/index.html` を含む通常の URL に HTTP 503 を返す設計です。生成したロゴのURLだけは画像を表示するため通常の応答にします。`noindex` は元サイトのページが検索結果から削除されるおそれがあるため付けていません。`robots.txt` は 503 にせず、未配置なら 404 にします。通常の生成ページは静的なHTMLとインラインCSSだけを使います。
 
 Google は短期間の停止に 503 を案内する一方、503 が数日以上続くと既存ページが検索結果から落ちる可能性も示しています。長期停止は別途判断が必要です。参考：[Google Search Central「Temporarily Pause or Disable Website」](https://developers.google.com/search/docs/crawling-indexing/pause-online-business)、[Google「robots.txt の解釈」](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec)。
