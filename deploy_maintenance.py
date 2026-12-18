@@ -7,10 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from generate_maintenance import read_clients
+from generate_maintenance import DIRECTORY, read_clients
 
 REMOTE = re.compile(r"(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9_./-]+\Z")
-DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
 LOGO = re.compile(r"logo\.(?:png|jpe?g|gif|webp)\Z")
 
 

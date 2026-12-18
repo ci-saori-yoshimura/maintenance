@@ -18,7 +18,7 @@ BASE_FIELDS = ["directory", "company_name", "domains", "contact_email", "contact
 MESSAGE_FIELDS = BASE_FIELDS + ["message"]
 HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
 FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
-DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
+DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,199}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 MAX_LOGO_BYTES = 10 * 1024 * 1024
@@ -90,14 +90,44 @@ def read_clients(path, custom_directories=(), validate_display=True):
         reader = csv.DictReader(stream)
         if reader.fieldnames not in (BASE_FIELDS, MESSAGE_FIELDS, HEADING_FIELDS, FIELDS):
             raise ValueError("CSV columns must be: " + ", ".join(FIELDS))
-        clients, directories, domains_seen = [], set(), set()
+        clients, directories, domains_seen = [], {}, set()
         for line, raw in enumerate(reader, 2):
             if None in raw:
                 raise ValueError(f"row {line}: too many columns")
             row = {key: (raw.get(key) or "").strip() for key in FIELDS}
-            directory = row["directory"]
-            if not DIRECTORY.fullmatch(directory) or directory in directories:
+            domains = [domain.strip().lower().rstrip("/") for domain in row["domains"].split("|")]
+            for domain in domains:
+                if any(ord(char) > 127 for char in domain):
+                    raise ValueError(f"row {line}: Japanese (non-ASCII) domains are not supported: {domain}")
+                if "/" in domain:
+                    raise ValueError(
+                        f"row {line}: domains must not contain a path; write only the domain "
+                        f"(e.g. example.com, not example.com/shop): {domain}"
+                    )
+                if not DOMAIN.fullmatch(domain):
+                    raise ValueError(f"row {line}: invalid domains; separate multiple domains with |")
+                if domain in domains_seen:
+                    raise ValueError(f"row {line}: duplicate domain: {domain}")
+                domains_seen.add(domain)
+            generated = not row["directory"]
+            directory = domains[0].replace(".", "-") if generated else row["directory"]
+            if generated and len(directory) > 200:
+                raise ValueError(
+                    f"row {line}: directory generated from domains is too long: "
+                    f"{directory}; set the directory column by hand"
+                )
+            if not DIRECTORY.fullmatch(directory):
                 raise ValueError(f"row {line}: invalid or duplicate directory: {directory!r}")
+            if directory in directories:
+                previous_line, previous_generated = directories[directory]
+                if generated or previous_generated:
+                    generated_line = line if generated else previous_line
+                    raise ValueError(
+                        f"row {generated_line}: directory generated from domains is already used: "
+                        f"{directory}; set the directory column by hand"
+                    )
+                raise ValueError(f"row {line}: invalid or duplicate directory: {directory!r}")
+            row["directory"] = directory
             custom = directory in custom_directories or not validate_display
             if not custom and not row["company_name"]:
                 raise ValueError(f"row {line}: company_name is required")
@@ -108,14 +138,7 @@ def read_clients(path, custom_directories=(), validate_display=True):
                 raise ValueError(f"row {line}: invalid contact_phone")
             if not custom and fax and not re.fullmatch(r"[0-9+() .-]+", fax):
                 raise ValueError(f"row {line}: invalid contact_fax")
-            domains = [domain.strip().lower() for domain in row["domains"].split("|")]
-            if any(not DOMAIN.fullmatch(domain) for domain in domains):
-                raise ValueError(f"row {line}: invalid domains; separate multiple domains with |")
-            for domain in domains:
-                if domain in domains_seen:
-                    raise ValueError(f"row {line}: duplicate domain: {domain}")
-                domains_seen.add(domain)
-            directories.add(directory)
+            directories[directory] = (line, generated)
             clients.append({**row, "domains": domains})
     if not clients:
         raise ValueError("CSV has no clients")

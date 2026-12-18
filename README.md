@@ -50,7 +50,7 @@ python3 generate_maintenance.py --csv clients.csv --output dist
 
 標準ページでは、ロゴがあれば上部に表示する。メール・電話・FAXのいずれかがあれば本文の下に【お問い合わせ先】を、`work_schedule` に入力があれば【作業日時】を追加する。ロゴだけでは、この2項目は追加しない。独自HTMLにはこれらの追加処理をしない。
 
-CSV の列は `directory,company_name,domains,contact_email,contact_phone,message,heading,contact_fax,work_schedule` です。`heading` はページの見出し、`message` は本文です。入力した欄だけ従来の文言を置き換え、空欄なら従来の文言を表示します。`contact_email`、`contact_phone`、`contact_fax` のいずれかに入力すると【お問い合わせ先】を、`work_schedule` に入力すると【作業日時】を本文の下に表示します。ロゴだけではこれらの欄は追加しません。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。従来の5列・6列・7列の CSV もそのまま読み込めます。`domains` に複数のドメインを指定するときは `|` で区切ります。`directory` は英小文字、数字、`_`、`-` を使用できます。
+CSV の列は `directory,company_name,domains,contact_email,contact_phone,message,heading,contact_fax,work_schedule` です。`heading` はページの見出し、`message` は本文です。入力した欄だけ従来の文言を置き換え、空欄なら従来の文言を表示します。`contact_email`、`contact_phone`、`contact_fax` のいずれかに入力すると【お問い合わせ先】を、`work_schedule` に入力すると【作業日時】を本文の下に表示します。ロゴだけではこれらの欄は追加しません。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。従来の5列・6列・7列の CSV もそのまま読み込めます。`domains` に複数のドメインを指定するときは `|` で区切り、ドメイン名だけを入力してください。末尾の `/` は取り除いて扱います。パスを含む値と日本語などの非 ASCII 文字を含むドメインはエラーになります。`directory` に値があればその値を使用し、空欄なら先頭のドメインを小文字にして `.` を `-` に置き換えた名前を作ります。`directory` は最大200文字で、英小文字、数字、`_`、`-` を使用できます。自動生成した名前が長すぎる場合や他社と重複する場合はエラーになるため、その行の `directory` を手入力してください。
 
 ### ロゴと独自HTML
 
