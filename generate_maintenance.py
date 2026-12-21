@@ -88,8 +88,23 @@ def validate_logo(path):
 def read_clients(path, custom_directories=(), validate_display=True):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames not in (BASE_FIELDS, MESSAGE_FIELDS, HEADING_FIELDS, FIELDS):
-            raise ValueError("CSV columns must be: " + ", ".join(FIELDS))
+        if reader.fieldnames is None:
+            raise ValueError("CSV has no header row")
+        headers = [name.strip() for name in reader.fieldnames]
+        if "" in headers:
+            raise ValueError("CSV header has an empty column name")
+        duplicates = list(dict.fromkeys(name for name in headers if headers.count(name) > 1))
+        if duplicates:
+            raise ValueError("CSV header has duplicate columns: " + ", ".join(duplicates))
+        unknown = [name for name in headers if name not in FIELDS]
+        if unknown:
+            raise ValueError(
+                "CSV header has unknown columns: " + ", ".join(unknown)
+                + " (allowed: " + ", ".join(FIELDS) + ")"
+            )
+        if "domains" not in headers:
+            raise ValueError("CSV header is missing required columns: domains")
+        reader.fieldnames = headers
         clients, directories, domains_seen = [], {}, set()
         for line, raw in enumerate(reader, 2):
             if None in raw:
@@ -129,8 +144,6 @@ def read_clients(path, custom_directories=(), validate_display=True):
                 raise ValueError(f"row {line}: invalid or duplicate directory: {directory!r}")
             row["directory"] = directory
             custom = directory in custom_directories or not validate_display
-            if not custom and not row["company_name"]:
-                raise ValueError(f"row {line}: company_name is required")
             email, phone, fax = row["contact_email"], row["contact_phone"], row["contact_fax"]
             if not custom and email and (not re.fullmatch(r"[^\s@<>\"']+@[^\s@<>\"']+\.[^\s@<>\"']+", email)):
                 raise ValueError(f"row {line}: invalid contact_email")
