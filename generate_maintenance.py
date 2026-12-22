@@ -174,7 +174,7 @@ def read_clients(path, custom_directories=(), validate_display=True):
 def render(client, logo_uri=None):
     name = html.escape(client["site_name"])
     title = f"メンテナンス中 | {name}" if name else "メンテナンス中"
-    company_html = f"    <p>{name}</p>\n" if name else ""
+    company_html = f"    <p>{name}</p>\n" if name and not logo_uri else ""
     heading = html.escape(client["heading"] or "ただいまメンテナンス中です。")
     message = client["message"]
     message_html = (html.escape(message).replace("\n", "<br>\n    ") if message else
@@ -220,7 +220,7 @@ def render(client, logo_uri=None):
     main {{ width: min(100%, 640px); padding: clamp(28px, 6vw, 56px);
       background: white; border: 1px solid #ddd; border-radius: 8px; }}
     h1 {{ font-size: clamp(24px, 5vw, 32px); line-height: 1.4; }}
-    .logo {{ display: block; max-width: 100%; max-height: 120px; width: auto; height: auto; object-fit: contain; }}
+    .logo {{ display: block; max-width: 100%; max-height: 80px; width: auto; height: auto; object-fit: contain; }}
     p, li {{ line-height: 1.8; }}
     ul {{ padding-left: 1.5em; overflow-wrap: anywhere; }}
     a {{ color: #0645ad; }}
