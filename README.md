@@ -42,6 +42,24 @@ python3 generate_maintenance.py --csv clients.csv --output dist
 
 再生成でバックアップを作った場合は `Backup: ...` と保存先を表示します。バックアップは自動削除しないため、空き容量を確認し、不要になったものは内容を確認してから整理してください。バックアップは生成先の外にあり、配置対象には含まれません。
 
+### サイト名とロゴの取得
+
+会社の CSV を用意した後、必要に応じて次のコマンドで各サイトからサイト名とロゴ候補を取得できます。Python の標準ライブラリだけを使用します。
+
+```sh
+python3 fetch_site_info.py --csv clients.csv
+```
+
+`--csv` の既定値はこのスクリプトと同じフォルダの `clients.csv` です。`--report` の既定値は CSV と同じフォルダの `fetched-info.csv`、`--timeout` は1リクエストあたり15秒、`--delay` はリクエスト間1秒です。`--directory sample-company --directory other-company` のように繰り返すと対象を限定できます。CSV の先頭ドメインから HTTPS を試し、ページを開けなければ HTTP を試します。ページを開けない、またはロゴが見つからない場合は次のドメインへ進みます。待ち時間はサイトへの負荷を抑え、タイムアウトは応答待ちで処理が止まり続けるのを防ぎます。アクセス時の User-Agent はツール名のみで、個人や会社の情報は含めません。
+
+文字コードは HTTP ヘッダー、HTML の `<meta charset>`、UTF-8、Shift_JIS の順に試します。サイト名は `og:site_name`、JSON-LD の会社名、JSON-LD のサイト名、`application-name`、`<title>` の順で選びます。JSON-LD はページ内に記載された検索エンジン向けの情報です。ロゴは JSON-LD の `logo`、「logo」「ロゴ」を含む画像、`apple-touch-icon`、`og:image` の順に、最大5件の画像を試します。画像自身の属性に「logo」「ロゴ」があれば3点、祖先要素にあれば2点、`<header>` の中なら1点を加え、画像同士の順番を決めます。
+
+取得した画像は CSV と同じフォルダの `assets/<directory>/logo.<拡張子>` に保存します。既存ロゴがある会社と `custom-html/<directory>/index.html` がある会社はスキップし、既存ファイルは上書きしません。画像の先頭データから PNG・JPEG・GIF・WebP を判定し、保存後に生成ツールと同じ上限1 MiB・形式一致の検証を行います。SVG・ICO は保存せず、次の候補を試します。検証に失敗した画像と、そのために作った空フォルダは削除します。
+
+確認用の `fetched-info.csv` には `directory,company_name,fetched_site_name,name_source,page_title,page_url,logo_status,logo_file,logo_source,logo_url,notes` の列を出力します。`directory` と `company_name` は会社の CSV の `directory` と `site_name` の値です。`fetched_site_name` と `name_source` には推測したサイト名と取得元、`page_title` と `page_url` にはページのタイトルと転送後に開いた URL を記録します。`logo_file`、`logo_source`、`logo_url` は保存先、画像候補の種類、転送後の画像 URL です。`logo_status` は `saved`、`not found`、`site not reachable`、`skipped: existing logo`、`skipped: custom HTML` のいずれかで、取得失敗やスキップの理由は `notes` に記録します。スキップした会社の取得情報は空欄にしますが、既存ロゴの保存先は `logo_file` に表示します。会社の CSV は書き換えません。確認用一覧は実行のたびに指定対象の結果で更新されます。
+
+サイト名とロゴは公開サイトの HTML から推測するため、別ページの名前やアイコンが選ばれる場合があります。JavaScript で描画するサイトでは取得できないこともあります。生成前に `fetched-info.csv` と保存した画像を目視で確認し、採用するサイト名を会社の CSV に記入してください。ロゴが適切でなければ画像を確認して差し替えてください。
+
 ### 表示の優先順位
 
 1. `custom-html/<directory>/index.html` があれば、それをそのまま出力する。CSVのサイト名・見出し・本文・連絡先・作業日時や、`assets` のロゴは表示に使わない。
