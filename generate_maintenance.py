@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-BASE_FIELDS = ["directory", "company_name", "domains", "contact_email", "contact_phone"]
+BASE_FIELDS = ["directory", "site_name", "domains", "contact_email", "contact_phone"]
 MESSAGE_FIELDS = BASE_FIELDS + ["message"]
 HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
 FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
@@ -159,7 +159,9 @@ def read_clients(path, custom_directories=(), validate_display=True):
 
 
 def render(client, logo_filename=None):
-    name = html.escape(client["company_name"])
+    name = html.escape(client["site_name"])
+    title = f"メンテナンス中 | {name}" if name else "メンテナンス中"
+    company_html = f"    <p>{name}</p>\n" if name else ""
     heading = html.escape(client["heading"] or "ただいまメンテナンス中です。")
     message = client["message"]
     message_html = (html.escape(message).replace("\n", "<br>\n    ") if message else
@@ -189,13 +191,14 @@ def render(client, logo_filename=None):
       <p>{schedule}</p>
     </section>
 ''' if schedule else ""
-    logo_html = f'    <img class="logo" src="/assets/{logo_filename}" alt="{name}のロゴ">\n' if logo_filename else ""
+    logo_alt = f"{name}のロゴ" if name else ""
+    logo_html = f'    <img class="logo" src="/assets/{logo_filename}" alt="{logo_alt}">\n' if logo_filename else ""
     return f"""<!doctype html>
 <html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>メンテナンス中 | {name}</title>
+  <title>{title}</title>
   <style>
     * {{ box-sizing: border-box; }}
     body {{ margin: 0; min-height: 100vh; display: grid; place-items: center;
@@ -212,8 +215,7 @@ def render(client, logo_filename=None):
 </head>
 <body>
   <main>
-{logo_html}    <p>{name}</p>
-    <h1>{heading}</h1>
+{logo_html}{company_html}    <h1>{heading}</h1>
     <p>{message_html}</p>
 {contact_section}{schedule_section}  </main>
 </body>
