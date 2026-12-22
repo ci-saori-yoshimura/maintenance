@@ -9,7 +9,7 @@
 通常時の流れは次のとおりです。
 
 1. 会社情報を CSV で更新する。
-2. 作成ツールを実行し、各サイト用の `index.html`、`.htaccess`、必要ならロゴを作る。
+2. 作成ツールを実行し、各サイト用の `index.html` と `.htaccess` を作る。ロゴがあれば `index.html` に埋め込む。
 3. 内容を確認し、各サイト専用のメンテナンスサーバーへ、そのサイトの生成済みファイルを配置する。
 4. 緊急時にはインフラチームが DNS を切り替える。その時点ではファイルを生成しない。
 
@@ -19,7 +19,7 @@
 
 この `maintenance` フォルダが**作成ツール**です。実行に必要なのは `generate_maintenance.py` と CSV、配置もこのツールから行うなら `deploy_maintenance.py` です。`index-kari.html` は参考資料です。今は作業担当者のPCで試し、運用開始時は社内の管理用リポジトリなど、担当者が共有できる場所に置きます。インフラチームのPCや各メンテナンスサーバーに、このフォルダを丸ごと置く必要はありません。
 
-メンテナンスサーバーには、担当サイトの生成済み `index.html` と `.htaccess`、ロゴがあれば `assets/logo.*` を置きます。1サイトにつき1台のサーバーという前提です。サーバーのOSやWebサーバーは未定です。
+メンテナンスサーバーには、担当サイトの生成済み `index.html` と `.htaccess` だけを置きます。1サイトにつき1台のサーバーという前提です。サーバーのOSやWebサーバーは未定です。
 
 ## 作成手順
 
@@ -57,13 +57,13 @@ CSV では `domains` 列だけが必須です。利用できる列名は `direct
 CSV と同じフォルダにある `assets` と `custom-html` の中に、CSV の `directory` と同じ名前の会社フォルダを作ります。CSV にファイルパスを書く必要はありません。
 
 ```text
-assets/sample-company/logo.png         → dist/sample-company/assets/logo.png
+assets/sample-company/logo.png         → dist/sample-company/index.html に埋め込む
 custom-html/other-company/index.html   → dist/other-company/index.html
 ```
 
-ロゴのファイル名は `logo.png`、`logo.jpg`、`logo.jpeg`、`logo.gif`、`logo.webp` のいずれかです。1社につき画像は1枚で、上限は10 MiBです。同じ会社に複数の画像を置いた場合や、CSV にない `directory` のフォルダ、拡張子と画像の基本的な形式が一致しない場合は、生成時にエラーにします。ロゴを置かない会社は従来どおりです。
+ロゴのファイル名は `logo.png`、`logo.jpg`、`logo.jpeg`、`logo.gif`、`logo.webp` のいずれかです。1社につき画像は1枚で、上限は1 MiB（1,048,576バイト）です。同じ会社に複数の画像を置いた場合や、CSV にない `directory` のフォルダ、拡張子と画像の基本的な形式が一致しない場合は、生成時にエラーにします。ロゴは画像の種類に応じた data URI として `index.html` に埋め込まれ、出力先に画像ファイルは作られません。ロゴを置かない会社は従来どおりです。
 
-`custom-html/<directory>/index.html` があれば、そのファイルをそのままコピーします。その会社の CSV のサイト名・連絡先・`message`・`heading`・`work_schedule` はページに差し込まず、未入力でも構いません。ドメインと `directory` は管理用に必要です。独自HTMLは画像やCSSを別ファイルに依存しない、単体で表示できる内容にしてください。独自HTMLの会社には `assets` のロゴをコピーしません。
+`custom-html/<directory>/index.html` があれば、そのファイルをそのままコピーします。その会社の CSV のサイト名・連絡先・`message`・`heading`・`work_schedule` はページに差し込まず、未入力でも構いません。ドメインと `directory` は管理用に必要です。独自HTMLは画像やCSSを別ファイルに依存しない、単体で表示できる内容にしてください。独自HTMLの会社には `assets` のロゴを埋め込みません。
 
 元画像と独自HTMLは生成時に読み込むため、CSVだけを別の場所へ移して実行する場合は `assets` と `custom-html` も同じ場所へ移します。`sample-output` や `dist` は生成結果であり、ここに画像などを追加しても次回の生成時に消えます。元ファイルを更新して再生成してください。配置ツールは、生成結果に想定外のファイルがある場合は同期を止めます。
 
@@ -79,7 +79,7 @@ python3 deploy_maintenance.py --csv clients.example.csv --source sample-output -
 
 指定した `--remote` の最後のフォルダ名が、その会社のCSVの `domains` のいずれかと一致しない場合は、転送前にエラーで止まります。複数ドメインを持つ会社は、必要なドメインのフォルダごとに配置します。この照合はフォルダ名の誤入力を防ぐもので、接続先サーバー自体の正しさまでは確認できません。接続先、SSH 権限、配置先の親フォルダはインフラチームから確認してください。
 
-表示された変更が正しければ `--apply` を付けて実行します。通常の `--apply` は既存ファイルを更新しますが、配置先にだけあるファイルは削除しません。古いロゴなど余分なファイルも消す場合は、確認表示で `--allow-delete` を付けて削除予定を確認し、実際の転送でも `--apply --allow-delete` を付けます。削除を使う場合は**そのサイト専用の配置先**を指定してください。サーバー上で上書きされる旧ファイルのバックアップは、このツールでは作りません。
+表示された変更が正しければ `--apply` を付けて実行します。通常の `--apply` は既存ファイルを更新しますが、配置先にだけあるファイルは削除しません。以前の仕様で配置した `assets` フォルダなどを消す場合は、確認表示で `--allow-delete` を付けて削除予定を確認し、実際の転送でも `--apply --allow-delete` を付けます。削除を使う場合は**そのサイト専用の配置先**を指定してください。サーバー上で上書きされる旧ファイルのバックアップは、このツールでは作りません。
 
 ## 「動いた」の確認
 
@@ -107,6 +107,6 @@ curl --resolve sample.example.com:443:203.0.113.10 -I https://sample.example.com
 
 ## Google 検索について
 
-メンテナンス画面を通常のページとして扱わせないため、`.htaccess` は `/index.html` を含む通常の URL に HTTP 503 を返す設計です。生成したロゴのURLだけは画像を表示するため通常の応答にします。`noindex` は元サイトのページが検索結果から削除されるおそれがあるため付けていません。`robots.txt` は 503 にせず、未配置なら 404 にします。通常の生成ページは静的なHTMLとインラインCSSだけを使います。
+メンテナンス画面を通常のページとして扱わせないため、`.htaccess` は `/index.html` を含む通常の URL に HTTP 503 を返す設計です。ロゴは HTML に埋め込むため、ロゴのURLへの例外ルールはありません。`noindex` は元サイトのページが検索結果から削除されるおそれがあるため付けていません。`robots.txt` は 503 にせず、未配置なら 404 にします。通常の生成ページは静的なHTMLとインラインCSSだけを使います。
 
 Google は短期間の停止に 503 を案内する一方、503 が数日以上続くと既存ページが検索結果から落ちる可能性も示しています。長期停止は別途判断が必要です。参考：[Google Search Central「Temporarily Pause or Disable Website」](https://developers.google.com/search/docs/crawling-indexing/pause-online-business)、[Google「robots.txt の解釈」](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec)。

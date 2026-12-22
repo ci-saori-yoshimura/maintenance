@@ -2,6 +2,7 @@
 """Generate per-company static maintenance document roots from a CSV."""
 
 import argparse
+import base64
 import csv
 import html
 import os
@@ -20,8 +21,14 @@ HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
 FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,199}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
-IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-MAX_LOGO_BYTES = 10 * 1024 * 1024
+IMAGE_MIME_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+MAX_LOGO_BYTES = 1024 * 1024
 HTACCESS_START = """ErrorDocument 503 /index.html
 RewriteEngine On
 # A missing robots.txt must return 404, never 503.
@@ -52,7 +59,7 @@ def find_sources(folder, label):
             raise ValueError(f"{label} company source must be a directory: {company_folder}")
         files = [path for path in company_folder.iterdir() if path.name != ".DS_Store"]
         if label == "logo":
-            if len(files) != 1 or files[0].stem != "logo" or files[0].suffix.lower() not in IMAGE_EXTENSIONS:
+            if len(files) != 1 or files[0].stem != "logo" or files[0].suffix.lower() not in IMAGE_MIME_TYPES:
                 raise ValueError(f"{company_folder} must contain one logo image named logo.png/jpg/jpeg/gif/webp")
             path = files[0]
             if path.is_symlink() or not path.is_file():
@@ -70,7 +77,7 @@ def find_sources(folder, label):
 
 def validate_logo(path):
     if not 0 < path.stat().st_size <= MAX_LOGO_BYTES:
-        raise ValueError(f"logo must be between 1 byte and 10 MiB: {path}")
+        raise ValueError(f"logo must be between 1 byte and 1 MiB: {path}")
     with path.open("rb") as stream:
         header = stream.read(16)
     suffix = path.suffix.lower()
@@ -83,6 +90,12 @@ def validate_logo(path):
     }
     if not valid[suffix]:
         raise ValueError(f"logo contents do not match its extension: {path}")
+
+
+def logo_data_uri(path):
+    mime_type = IMAGE_MIME_TYPES[path.suffix.lower()]
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime_type};base64,{encoded}"
 
 
 def read_clients(path, custom_directories=(), validate_display=True):
@@ -158,7 +171,7 @@ def read_clients(path, custom_directories=(), validate_display=True):
     return clients
 
 
-def render(client, logo_filename=None):
+def render(client, logo_uri=None):
     name = html.escape(client["site_name"])
     title = f"メンテナンス中 | {name}" if name else "メンテナンス中"
     company_html = f"    <p>{name}</p>\n" if name else ""
@@ -192,7 +205,7 @@ def render(client, logo_filename=None):
     </section>
 ''' if schedule else ""
     logo_alt = f"{name}のロゴ" if name else ""
-    logo_html = f'    <img class="logo" src="/assets/{logo_filename}" alt="{logo_alt}">\n' if logo_filename else ""
+    logo_html = f'    <img class="logo" src="{logo_uri}" alt="{logo_alt}">\n' if logo_uri else ""
     return f"""<!doctype html>
 <html lang="ja">
 <head>
@@ -252,17 +265,12 @@ def generate(csv_path, output):
             directory.mkdir()
             os.chmod(directory, 0o775)
             key = client["directory"]
-            logo_filename = None
             if key in custom_pages:
                 shutil.copyfile(custom_pages[key], directory / "index.html")
             else:
-                if key in assets:
-                    logo_filename = "logo" + assets[key].suffix.lower()
-                    (directory / "assets").mkdir()
-                    shutil.copyfile(assets[key], directory / "assets" / logo_filename)
-                (directory / "index.html").write_text(render(client, logo_filename), encoding="utf-8")
-            logo_rule = f"# Allow this page's logo to load normally.\nRewriteRule ^assets/{re.escape(logo_filename)}$ - [END]\n" if logo_filename else ""
-            (directory / ".htaccess").write_text(HTACCESS_START + logo_rule + HTACCESS_END, encoding="utf-8")
+                logo_uri = logo_data_uri(assets[key]) if key in assets else None
+                (directory / "index.html").write_text(render(client, logo_uri), encoding="utf-8")
+            (directory / ".htaccess").write_text(HTACCESS_START + HTACCESS_END, encoding="utf-8")
         (stage / ".maintenance-generated").write_text("generated\n", encoding="utf-8")
         if output.exists():
             backup_root = output.parent / "backups" / output.name

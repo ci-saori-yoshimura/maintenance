@@ -10,26 +10,18 @@ from pathlib import Path
 from generate_maintenance import DIRECTORY, read_clients
 
 REMOTE = re.compile(r"(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9_./-]+\Z")
-LOGO = re.compile(r"logo\.(?:png|jpe?g|gif|webp)\Z")
 
 
 def validate_company_source(directory):
     if directory.is_symlink() or not directory.is_dir():
         return "company output must be a directory, not a symlink"
     files = {path.name: path for path in directory.iterdir()}
-    if files.keys() - {"index.html", ".htaccess", "assets"}:
+    if files.keys() - {"index.html", ".htaccess"}:
         return "company output contains an unexpected file"
     for name in ("index.html", ".htaccess"):
         path = files.get(name)
         if path is None or path.is_symlink() or not path.is_file():
             return f"company output must contain a regular {name}"
-    assets = files.get("assets")
-    if assets is not None:
-        if assets.is_symlink() or not assets.is_dir():
-            return "assets must be a directory, not a symlink"
-        logos = list(assets.iterdir())
-        if len(logos) != 1 or not LOGO.fullmatch(logos[0].name) or logos[0].is_symlink() or not logos[0].is_file():
-            return "assets must contain only one regular logo image"
     return None
 
 
