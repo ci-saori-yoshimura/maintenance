@@ -21,6 +21,10 @@ HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
 FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,199}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+MESSAGE_LINK = re.compile(
+    r'(?P<url>https?://[A-Za-z0-9](?:(?!["\'<>])[!-~])*)'
+    r'|(?P<email>(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9-]))'
+)
 IMAGE_MIME_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -171,13 +175,46 @@ def read_clients(path, custom_directories=(), validate_display=True):
     return clients
 
 
+def render_message(message):
+    parts = []
+    position = 0
+    while True:
+        match = MESSAGE_LINK.search(message, position)
+        if match is None:
+            break
+        start = match.start()
+        if match.group("url"):
+            candidate = match.group("url")
+            brackets = []
+            end = len(candidate)
+            for index, char in enumerate(candidate):
+                if char in "([":
+                    brackets.append(char)
+                elif char in ")]":
+                    opening = "(" if char == ")" else "["
+                    if not brackets or brackets[-1] != opening:
+                        end = index
+                        break
+                    brackets.pop()
+            value = candidate[:end].rstrip(".,:;!?")
+            href = value
+        else:
+            value = match.group("email")
+            href = "mailto:" + value
+        parts.append(html.escape(message[position:start]))
+        parts.append(f'<a href="{html.escape(href)}">{html.escape(value)}</a>')
+        position = start + len(value)
+    parts.append(html.escape(message[position:]))
+    return "".join(parts).replace("\n", "<br>\n    ")
+
+
 def render(client, logo_uri=None):
     name = html.escape(client["site_name"])
     title = f"メンテナンス中 | {name}" if name else "メンテナンス中"
     company_html = f"    <p>{name}</p>\n" if name and not logo_uri else ""
     heading = html.escape(client["heading"] or "ただいまメンテナンス中です。")
     message = client["message"]
-    message_html = (html.escape(message).replace("\n", "<br>\n    ") if message else
+    message_html = (render_message(message) if message else
                     "ただいまメンテナンスのため一時サービスを停止しております。<br>\n"
                     "    大変ご不便をおかけいたしますが、今しばらくお待ちください。")
     contacts = []
