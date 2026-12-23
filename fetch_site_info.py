@@ -56,7 +56,7 @@ class SiteParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == "title":
+        if tag == "title" and self.stack and self.stack[-1][0] == "head":
             self.in_title = True
         if tag == "script" and (attrs.get("type") or "").lower().split(";")[0].strip() == "application/ld+json":
             self.jsonld_parts = []
@@ -136,30 +136,31 @@ class SiteParser(HTMLParser):
                 self.add_jsonld(item)
 
     @property
-    def page_title(self):
+    def head_title(self):
         return clean_text("".join(self.title_parts))
 
     @property
-    def site_name(self):
+    def metadata_name(self):
         if self.names.get("og:site_name"):
-            return self.names["og:site_name"]
+            return self.names["og:site_name"], "meta:og:site_name"
         for key in ("organization", "website"):
             if self.jsonld_names.get(key):
-                return self.jsonld_names[key]
+                return self.jsonld_names[key], f"json-ld:{key}"
         if self.names.get("application-name"):
-            return self.names["application-name"]
-        return self.page_title
+            return self.names["application-name"], "meta:application-name"
+        return "", ""
+
+    @property
+    def page_title(self):
+        return self.head_title or self.metadata_name[0]
+
+    @property
+    def site_name(self):
+        return self.metadata_name[0] or self.head_title
 
     @property
     def name_source(self):
-        if self.names.get("og:site_name"):
-            return "meta:og:site_name"
-        for key in ("organization", "website"):
-            if self.jsonld_names.get(key):
-                return f"json-ld:{key}"
-        if self.names.get("application-name"):
-            return "meta:application-name"
-        return "title" if self.page_title else ""
+        return self.metadata_name[1] or ("title" if self.head_title else "")
 
 
 class Fetcher:

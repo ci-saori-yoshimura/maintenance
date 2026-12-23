@@ -52,11 +52,13 @@ python3 fetch_site_info.py --csv clients.csv
 
 `--csv` の既定値はこのスクリプトと同じフォルダの `clients.csv` です。`--report` の既定値は CSV と同じフォルダの `fetched-info.csv`、`--timeout` は1リクエストあたり15秒、`--delay` はリクエスト間1秒です。`--directory sample-company --directory other-company` のように繰り返すと対象を限定できます。CSV の先頭ドメインから HTTPS を試し、ページを開けなければ HTTP を試します。ページを開けない、またはロゴが見つからない場合は次のドメインへ進みます。待ち時間はサイトへの負荷を抑え、タイムアウトは応答待ちで処理が止まり続けるのを防ぎます。アクセス時の User-Agent はツール名のみで、個人や会社の情報は含めません。
 
-文字コードは HTTP ヘッダー、HTML の `<meta charset>`、UTF-8、Shift_JIS の順に試します。サイト名は `og:site_name`、JSON-LD の会社名、JSON-LD のサイト名、`application-name`、`<title>` の順で選びます。JSON-LD はページ内に記載された検索エンジン向けの情報です。ロゴは JSON-LD の `logo`、「logo」「ロゴ」を含む画像、`apple-touch-icon`、`og:image` の順に、最大5件の画像を試します。画像自身の属性に「logo」「ロゴ」があれば3点、祖先要素にあれば2点、`<header>` の中なら1点を加え、画像同士の順番を決めます。
+文字コードは HTTP ヘッダー、HTML の `<meta charset>`、UTF-8、Shift_JIS の順に試します。サイト名は `og:site_name`、JSON-LD の会社名、JSON-LD のサイト名、`application-name`、`<head>` 内の `<title>` の順で選びます。JSON-LD はページ内に記載された検索エンジン向けの情報です。ロゴは JSON-LD の `logo`、「logo」「ロゴ」を含む画像、`apple-touch-icon`、`og:image` の順に、最大5件の画像を試します。画像自身の属性に「logo」「ロゴ」があれば3点、祖先要素にあれば2点、`<header>` の中なら1点を加え、画像同士の順番を決めます。
 
 取得した画像は CSV と同じフォルダの `assets/<directory>/logo.<拡張子>` に保存します。既存ロゴがある会社と `custom-html/<directory>/index.html` がある会社はスキップし、既存ファイルは上書きしません。画像の先頭データから PNG・JPEG・GIF・WebP を判定し、保存後に生成ツールと同じ上限1 MiB・形式一致の検証を行います。SVG・ICO は保存せず、次の候補を試します。検証に失敗した画像と、そのために作った空フォルダは削除します。
 
 確認用の `fetched-info.csv` には `directory,company_name,fetched_site_name,name_source,page_title,page_url,logo_status,logo_file,logo_source,logo_url,notes` の列を出力します。`directory` と `company_name` は会社の CSV の `directory` と `site_name` の値です。`fetched_site_name` と `name_source` には推測したサイト名と取得元、`page_title` と `page_url` にはページのタイトルと転送後に開いた URL を記録します。`logo_file`、`logo_source`、`logo_url` は保存先、画像候補の種類、転送後の画像 URL です。`logo_status` は `saved`、`not found`、`site not reachable`、`skipped: existing logo`、`skipped: custom HTML` のいずれかで、取得失敗やスキップの理由は `notes` に記録します。スキップした会社の取得情報は空欄にしますが、既存ロゴの保存先は `logo_file` に表示します。会社の CSV は書き換えません。確認用一覧は実行のたびに指定対象の結果で更新されます。
+
+`page_title` は `<head>` 内の `<title>` を優先します。これがない場合は、`og:site_name`、JSON-LD の会社名、JSON-LD のサイト名、`application-name` の順で最初に見つかった値を代わりに記録します。いずれもなければ空欄です。
 
 サイト名とロゴは公開サイトの HTML から推測するため、別ページの名前やアイコンが選ばれる場合があります。JavaScript で描画するサイトでは取得できないこともあります。生成前に `fetched-info.csv` と保存した画像を目視で確認し、採用するサイト名を会社の CSV に記入してください。ロゴが適切でなければ画像を確認して差し替えてください。
 
@@ -71,6 +73,10 @@ python3 fetch_site_info.py --csv clients.csv
 会社名（サイト名）は CSV の `site_name` 列で設定します。CSV では `domains` 列だけが必須です。利用できる列名は `directory,site_name,domains,contact_email,contact_phone,message,heading,contact_fax,work_schedule` で、順序は自由です。列名の前後の空白は無視します。任意の列を省略すると、その列は空欄として扱います。未知・重複・空欄の列名はエラーになります。`site_name` を省略または空欄にすると、標準ページではサイト名の行を出力せず、タイトルは「メンテナンス中」、ロゴの代替テキストは空欄になります。サイト名を入力した場合、タイトルは「メンテナンス中 | サイト名」、ロゴの代替テキストは「サイト名のロゴ」になります。`heading` はページの見出し、`message` は本文です。入力した欄だけ従来の文言を置き換え、空欄なら従来の文言を表示します。`contact_email`、`contact_phone`、`contact_fax` のいずれかに入力すると【お問い合わせ先】を、`work_schedule` に入力すると【作業日時】を本文の下に表示します。ロゴだけではこれらの欄は追加しません。改行を入れる場合は CSV のセル内で改行し、セル全体を `"` で囲んでください。HTML タグは文字として表示されます。5列・6列・7列の CSV も、列名が上記の仕様に合っていれば読み込めます。旧 `company_name` 列は `site_name` に変更してください。`domains` に複数のドメインを指定するときは `|` で区切り、ドメイン名だけを入力してください。末尾の `/` は取り除いて扱います。パスを含む値と日本語などの非 ASCII 文字を含むドメインはエラーになります。`directory` に値があればその値を使用し、空欄なら先頭のドメインを小文字にして `.` を `-` に置き換えた名前を作ります。`directory` は最大200文字で、英小文字、数字、`_`、`-` を使用できます。自動生成した名前が長すぎる場合や他社と重複する場合はエラーになるため、その行の `directory` を手入力してください。
 
 標準ページの `message` では、`http://` または `https://` で始まる URL と半角 `@` のメールアドレスを自動でリンクにします。URL は日本語などの非 ASCII 文字、末尾の `.,:;!?`、対応する開きカッコのない `)`・`]` の手前までをリンクにします。`www.example.com` のように `http(s)://` がない文字列や、全角 `＠` のアドレスはリンクにしません。リンク以外の文字と HTML タグは、従来どおり文字として表示します。`heading` と `work_schedule` は自動リンク化の対象外です。
+
+本文中のメールアドレスは、半角 `@` の後ろが英数字・ハイフンを使ったドメイン名の形式で、ドットで区切られた部分が2つ以上ある場合にリンク化します。各部分の先頭・末尾にハイフンは使えません。CSV の `domains` に書かれたドメインとの一致や、DNS・メールの到達先は確認しません。
+
+生成後、本文にドメイン名らしい文字列があるのに URL の先頭に `http(s)://` がない場合、メールアドレスらしい文字列に全角 `＠` がある場合、半角 `@` の後ろが上記のドメイン形式に合わない場合、または `http(s)://` の後ろにリンク先がない場合は、英語で `Warning: CSV row ...` と表示します。警告には CSV の行番号・`directory`・対象文字列・確認方法を記載します。警告があっても本文は修正せず、生成は成功として終了します。独自 HTML の会社、見出し、作業日時は警告の対象外です。
 
 ### ロゴと独自HTML
 

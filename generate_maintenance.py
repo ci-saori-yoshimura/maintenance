@@ -21,10 +21,16 @@ HEADING_FIELDS = MESSAGE_FIELDS + ["heading"]
 FIELDS = HEADING_FIELDS + ["contact_fax", "work_schedule"]
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9_-]{0,199}\Z")
 DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+PUBLIC_DOMAIN = rf"(?:{HOST_LABEL}\.)+[A-Za-z](?:[A-Za-z0-9-]{{0,61}}[A-Za-z0-9])"
+MESSAGE_DOMAIN = re.compile(rf"(?=.{{1,253}}\Z){PUBLIC_DOMAIN}\Z")
 MESSAGE_LINK = re.compile(
     r'(?P<url>https?://[A-Za-z0-9](?:(?!["\'<>])[!-~])*)'
-    r'|(?P<email>(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9-]))'
+    r'|(?P<email>(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)'
 )
+BARE_DOMAIN = re.compile(rf"(?<![A-Za-z0-9._%+@＠-]){PUBLIC_DOMAIN}(?![A-Za-z0-9.-])")
+EMAIL_LIKE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+[@＠][A-Za-z0-9.-]+")
+URL_SCHEME = re.compile(r"https?://")
 IMAGE_MIME_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -175,8 +181,8 @@ def read_clients(path, custom_directories=(), validate_display=True):
     return clients
 
 
-def render_message(message):
-    parts = []
+def message_links(message):
+    links = []
     position = 0
     while True:
         match = MESSAGE_LINK.search(message, position)
@@ -199,13 +205,49 @@ def render_message(message):
             value = candidate[:end].rstrip(".,:;!?")
             href = value
         else:
-            value = match.group("email")
+            candidate = match.group("email")
+            value = candidate.rstrip(".")
+            if not MESSAGE_DOMAIN.fullmatch(value.split("@", 1)[1]):
+                position = match.end()
+                continue
             href = "mailto:" + value
+        links.append((start, start + len(value), href))
+        position = start + len(value)
+    return links
+
+
+def render_message(message):
+    parts = []
+    position = 0
+    for start, end, href in message_links(message):
+        value = message[start:end]
         parts.append(html.escape(message[position:start]))
         parts.append(f'<a href="{html.escape(href)}">{html.escape(value)}</a>')
-        position = start + len(value)
+        position = end
     parts.append(html.escape(message[position:]))
     return "".join(parts).replace("\n", "<br>\n    ")
+
+
+def message_link_warnings(message, row, directory):
+    linked = message_links(message)
+    warnings = []
+    patterns = (
+        (BARE_DOMAIN, "Add http:// or https:// if this should be a URL link."),
+        (EMAIL_LIKE, "Use ASCII @ for an email link.", "Check the email domain."),
+        (URL_SCHEME, "Check the URL."),
+    )
+    for entry in patterns:
+        pattern = entry[0]
+        for match in pattern.finditer(message):
+            if any(match.start() < end and start < match.end() for start, end, _ in linked):
+                continue
+            if pattern is EMAIL_LIKE:
+                detail = entry[1] if "＠" in match.group() else entry[2]
+            else:
+                detail = entry[1]
+            warnings.append((match.start(), f'Warning: CSV row {row} [{directory}] message: '
+                           f'"{match.group()}" was not linked. {detail}'))
+    return [warning for _, warning in sorted(warnings)]
 
 
 def render(client, logo_uri=None):
@@ -277,6 +319,9 @@ def generate(csv_path, output):
     assets = find_sources(csv_path.parent / "assets", "logo")
     custom_pages = find_sources(csv_path.parent / "custom-html", "custom HTML")
     clients = read_clients(csv_path, custom_pages)
+    warnings = [warning for row, client in enumerate(clients, 2)
+                if client["directory"] not in custom_pages
+                for warning in message_link_warnings(client["message"], row, client["directory"])]
     directories = {client["directory"] for client in clients}
     for label, sources in (("logo", assets), ("custom HTML", custom_pages)):
         unknown = sources.keys() - directories
@@ -330,7 +375,7 @@ def generate(csv_path, output):
     finally:
         if stage.exists():
             shutil.rmtree(stage)
-    return len(clients)
+    return len(clients), warnings
 
 
 def main():
@@ -339,12 +384,14 @@ def main():
     parser.add_argument("--output", type=Path, default=Path(__file__).with_name("dist"))
     args = parser.parse_args()
     try:
-        count = generate(args.csv, args.output)
+        count, warnings = generate(args.csv, args.output)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
     output = args.output.resolve()
     print(f"Generated {count} company directories in {output}")
     print("Directories: " + ", ".join(sorted(path.name for path in output.iterdir() if path.is_dir())))
+    for warning in warnings:
+        print(warning)
     return 0
 
 
